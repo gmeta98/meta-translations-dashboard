@@ -3,6 +3,7 @@ import time
 import pandas as pd
 import streamlit as st
 from dashboard_data import authorized, balances, DashboardError, demo_data, fetch_dashboard, open_sales
+from business_assistant import render_assistant
 
 st.set_page_config(page_title="Meta Translations | Paneli", page_icon="📋", layout="wide")
 st.markdown("""<style>
@@ -56,6 +57,7 @@ config = mode_config()
 mode = config.get("mode", "unconfigured")
 st.sidebar.title("Meta Translations")
 st.sidebar.caption("Paneli i administrimit")
+identity = ("demo", "demo")
 if mode == "demo":
     st.info("DEMO — të gjitha të dhënat janë fiktive. Nuk lidhet me AED ose email.")
     data = demo_data()
@@ -68,6 +70,7 @@ elif mode in ("live", "auth_test"):
         st.stop()
     claims = st.user.to_dict()
     if not authorized(claims, config):
+        st.session_state.pop("_mt_assistant_plan", None)
         st.session_state.pop("_mt_snapshot", None)
         st.error("Nuk keni akses ose sesioni ka skaduar.")
         if st.button("Dil / hyr përsëri"):
@@ -75,6 +78,7 @@ elif mode in ("live", "auth_test"):
         st.stop()
     identity = (claims.get("tid"), claims.get("oid"))
     if st.sidebar.button("Dil nga llogaria", use_container_width=True):
+        st.session_state.pop("_mt_assistant_plan", None)
         st.session_state.pop("_mt_snapshot", None)
         st.logout()
         st.stop()
@@ -111,9 +115,9 @@ reviews = data["pending_reviews"]
 links = data["invoice_links"]
 opened = open_sales(invoices)
 summary = data["summary"]
-page = st.sidebar.radio("Menuja", ["Përmbledhje", "Porositë", "Klientët", "Faturimi", "Faturat"])
+page = st.sidebar.radio("Menuja", ["Përmbledhje", "Porositë", "Klientët", "Faturimi", "Faturat", "Asistenti AI"])
 st.sidebar.divider()
-st.sidebar.caption("Vetëm lexim · v1.0")
+st.sidebar.caption("Vetëm lexim · v1.1")
 st.sidebar.caption("Përditësuar: " + str(data.get("generated_at", "—")).replace("T", " ")[:19] + " UTC")
 
 JOB_COLS = {
@@ -208,3 +212,6 @@ elif page == "Faturat":
     found = match(base, search, ["client_name","invoice_number"])
     st.caption(f"{len(found)} dokumente")
     show_table(found, INVOICE_COLS, ["move_type","invoice_status","payment_status"], key="invoices")
+
+elif page == "Asistenti AI":
+    render_assistant(data, mode, identity)

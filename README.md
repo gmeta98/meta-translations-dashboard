@@ -44,7 +44,7 @@ firm's client data and confidentiality obligations. The public repo must contain
 The app does not send writes, log raw payloads, expose the API key to the browser,
 follow API redirects, or use a shared data cache. Data is held in an authenticated
 session for at most 60 seconds between interactions (and cleared on sign-out).
-It intentionally does not provide invoice approval or an AI assistant yet.
+It does not provide invoice approval or write access. The read-only assistant is described below.
 The outstanding balances view shows positive residuals on posted sales invoices,
 separately by currency; this is not a net receivables ledger. The operational client
 registry is not the complete AED partner registry.
@@ -54,3 +54,34 @@ registry is not the complete AED partner registry.
 python -m unittest test_dashboard_data
 python -m compileall app.py dashboard_data.py
 ```
+
+## Read-only business assistant (v1.1)
+
+The **Asistenti AI** menu contains quick reports that work without an AI key.
+Reports are derived locally from the same authorized MT-14 snapshot. Available
+reports cover positive receivable residuals, overdue and open invoices,
+delivered jobs requiring verification, active deadlines, amounts invoiced
+(including tax, less credit notes), period comparisons and pending reviews.
+Job and client coverage may still be incomplete; a missing link does not
+establish that a job is unbilled.
+
+To enable natural-language routing, first approve use of OpenAI for questions
+and review its API processing and retention terms. Then add this separate
+section to Streamlit Secrets, not to the public repository:
+
+```toml
+[assistant]
+enabled = true
+api_key = "PRIVATE_OPENAI_API_KEY"
+model = "gpt-5.4-mini"
+```
+
+The AI receives only the question, business date and a report schema, not
+the business snapshot or report results. Users must opt in for each question
+and should not enter confidential document text, secrets or personal data.
+The API request sets store=false; this is not a guarantee of zero retention.
+All amounts are calculated locally using Decimal. No arbitrary operations,
+SQL, email sends, changes to AED/n8n, or tools are exposed to the model.
+The feature is unavailable in public demo mode. API use is billed separately.
+
+Run tests with `python -m unittest test_dashboard_data test_business_assistant`.
