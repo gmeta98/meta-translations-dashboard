@@ -59,7 +59,7 @@ st.sidebar.caption("Paneli i administrimit")
 if mode == "demo":
     st.info("DEMO — të gjitha të dhënat janë fiktive. Nuk lidhet me AED ose email.")
     data = demo_data()
-elif mode == "live":
+elif mode in ("live", "auth_test"):
     if not st.user.is_logged_in:
         st.title("Mirë se vini")
         st.write("Hyni me llogarinë tuaj të autorizuar të Microsoft.")
@@ -78,22 +78,27 @@ elif mode == "live":
         st.session_state.pop("_mt_snapshot", None)
         st.logout()
         st.stop()
-    refresh = st.sidebar.button("Përditëso të dhënat", use_container_width=True)
-    snapshot = st.session_state.get("_mt_snapshot")
-    if refresh or not snapshot or snapshot[0] != identity or time.monotonic() - snapshot[1] >= 60:
+    if mode == "auth_test":
         st.session_state.pop("_mt_snapshot", None)
-        try:
-            with st.spinner("Duke lexuar të dhënat..."):
-                data = fetch_dashboard(config.get("api_url", ""), config.get("api_key", ""))
-                st.session_state["_mt_snapshot"] = (identity, time.monotonic(), data)
-        except DashboardError as exc:
-            st.error(str(exc))
-            st.stop()
-        except Exception:
-            st.error("Të dhënat nuk mund të ngarkohen.")
-            st.stop()
+        st.success("Hyrja u verifikua. Modaliteti i testimit përdor vetëm të dhëna fiktive.")
+        data = demo_data()
     else:
-        data = snapshot[2]
+        refresh = st.sidebar.button("Përditëso të dhënat", use_container_width=True)
+        snapshot = st.session_state.get("_mt_snapshot")
+        if refresh or not snapshot or snapshot[0] != identity or time.monotonic() - snapshot[1] >= 60:
+            st.session_state.pop("_mt_snapshot", None)
+            try:
+                with st.spinner("Duke lexuar të dhënat..."):
+                    data = fetch_dashboard(config.get("api_url", ""), config.get("api_key", ""))
+                    st.session_state["_mt_snapshot"] = (identity, time.monotonic(), data)
+            except DashboardError as exc:
+                st.error(str(exc))
+                st.stop()
+            except Exception:
+                st.error("Të dhënat nuk mund të ngarkohen.")
+                st.stop()
+        else:
+            data = snapshot[2]
 else:
     st.title("Paneli Meta Translations")
     st.info("Aplikacioni nuk është konfiguruar ende.")
