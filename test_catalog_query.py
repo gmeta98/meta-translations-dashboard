@@ -10,7 +10,7 @@ class CatalogTests(unittest.TestCase):
     def setUp(self):
         self.fetch = make_fetcher(demo_data(),"demo",{})
     def test_every_dataset_and_projection(self):
-        self.assertEqual(len(DATASETS),15)
+        self.assertEqual(len(DATASETS),16)
         for source,spec in DATASETS.items():
             rows=load_all(self.fetch,source)
             for r in rows:
@@ -18,6 +18,14 @@ class CatalogTests(unittest.TestCase):
                 self.assertNotIn("body_text",r)
                 self.assertNotIn("evidence",r)
                 self.assertNotIn("events_json",r)
+    def test_quotation_pipeline_query(self):
+        p=blank_plan("quotations")
+        p.update(operation="sum",metric_field="quoted_amount",group_by=["currency"],
+                 filters=[{"field":"quote_status","op":"eq","value":"quote_sent"}])
+        r=execute_query(self.fetch,p)
+        self.assertEqual(r["matched"],1)
+        self.assertEqual(r["rows"][0]["currency"],"EUR")
+        self.assertEqual(Decimal(str(r["rows"][0]["value"])),Decimal("80"))
     def test_only_fixed_path(self):
         url=catalog_url("https://example.invalid/webhook/mt-dashboard-data","jobs",0,50,"a&b")
         self.assertTrue(url.startswith("https://example.invalid/webhook/mt-dashboard-catalog?"))

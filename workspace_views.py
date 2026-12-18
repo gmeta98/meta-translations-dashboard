@@ -2,13 +2,14 @@
 from __future__ import annotations
 import time
 from datetime import datetime, timezone
+from statistics import median
 from urllib.parse import urlsplit
 import pandas as pd
 import streamlit as st
 
 from catalog_schema import DATASETS
-from catalog_data import make_fetcher
-from dashboard_data import DashboardError
+from catalog_data import make_fetcher, load_all
+from dashboard_data import DashboardError, decimal_amount
 from data_query import (RELATIONS, OPS, FILTER_OPS, QueryError, blank_plan, fields_for,
                         validate_plan, execute_query, plan_ai)
 from business_assistant import render_assistant, business_date
@@ -17,6 +18,7 @@ OP_LABELS={"rows":"Rreshtat","count":"Numërim","sum":"Shuma","average":"Mesatar
 FILTER_LABELS={"eq":"Është","ne":"Nuk është","contains":"Përmban","gt":"Më e madhe se","gte":"Të paktën","lt":"Më e vogël se","lte":"Deri në","empty":"Bosh","not_empty":"Jo bosh"}
 REL_LABELS={k:k.replace("_"," ") for k in RELATIONS}
 PENDING_LABELS={
+    "awaiting_quote":"Në pritje të ofertës","quote_sent":"Ofertë dërguar","accepted":"Pranuar","converted":"Kthyer në porosi","cancelled":"Anuluar","declined":"Refuzuar","expired":"Skaduar",
     "pending":"Në pritje","ready_after_directory":"Pas regjistrit të përkthyesve",
     "ready_for_import":"Gati për import","already_in_operational_emails":"Ekziston në email-et operative",
     "possible_duplicate_review":"Dublikatë e mundshme","empty_body_review":"Pa tekst të lexueshëm",
@@ -26,6 +28,7 @@ PENDING_LABELS={
     "confirm_billing_frequency":"Konfirmoni mënyrën e faturimit",
 }
 COL_LABELS={
+    "quote_status":"Statusi i ofertës","quoted_amount":"Vlera e ofertës","request_at":"Kërkesa","quoted_at":"Oferta dërguar","accepted_at":"Pranimi","follow_up_due_at":"Afati i ndjekjes","follow_up_required":"Kërkon ndjekje","client_email":"Email i klientit","is_test":"Test",
     "job_reference":"Porosia","client_name":"Klienti","sender_email":"Dërguesi","subject":"Subjekti",
     "direction":"Drejtimi","event_type":"Ngjarja","event_types":"Ngjarjet AI","review_status":"Verifikimi",
     "review_reason":"Arsyeja","message_date":"Data","message_key":"Identifikuesi i email-it",
@@ -241,3 +244,62 @@ def query_lab(data,fetcher,mode,identity):
     with finance_tab:
         render_assistant(data,mode,identity)
     _show_result(identity)
+
+def quotations_view(fetcher, mode, config):
+    st.title("Ofertat")
+    st.caption("Nga kërkesa për çmim deri te porosia. Pa dërgim automatik ose ndryshim çmimi.")
+    try:
+        rows = load_all(fetcher, "quotations")
+    except DashboardError as exc:
+        st.error(str(exc)); return
+    show_tests = st.checkbox("Përfshi ofertat e shënuara si test", value=False)
+    rows = [r for r in rows if r.get("quote_status") != "superseded" and (show_tests or r.get("is_test") is not True)]
+    pending = [r for r in rows if r.get("quote_status") == "awaiting_quote"]
+    sent = [r for r in rows if r.get("quote_status") == "quote_sent"]
+    accepted = [r for r in rows if r.get("quote_status") == "accepted"]
+    converted = [r for r in rows if r.get("quote_status") == "converted"]
+    follow = [r for r in rows if r.get("follow_up_required") is True]
+    review = [r for r in rows if r.get("needs_review") is True]
+    closed = [r for r in rows if r.get("quote_status") in ("declined","expired","cancelled")]
+    for c,label,count in zip(st.columns(5),["Pa ofertë","Oferta dërguar","Pranuar","Në porosi","Ndjekje"],[len(pending),len(sent),len(accepted),len(converted),len(follow)]):
+        c.metric(label,count)
+    if review:
+        st.warning(f"{len(review)} oferta kërkojnë verifikim; mund të përfshijnë kërkesa të përsëritura.")
+    totals = {}
+    for r in sent:
+        if r.get("needs_review") or not r.get("currency") or r.get("quoted_amount") is None:
+            continue
+        cur = r["currency"]
+        totals[cur] = totals.get(cur, decimal_amount(0)) + decimal_amount(r["quoted_amount"])
+    if totals:
+        st.subheader("Vlera e ofertave të hapura, sipas monedhës")
+        for c,(currency,total) in zip(st.columns(min(len(totals),6)),sorted(totals.items())[:6]):
+            c.metric(currency,f"{total:,.2f}")
+        if len(totals)>6:
+            st.caption("Monedha të tjera: "+", ".join(f"{k} {v:,.2f}" for k,v in sorted(totals.items())[6:]))
+    st.caption("Vlerat e ofertave nuk janë të ardhura; përjashtohen vlerat e panjohura dhe ofertat për verifikim.")
+    sent_evidence = [r for r in rows if r.get("quoted_at") and not r.get("needs_review")]
+    if sent_evidence:
+        won = sum(r.get("quote_status") in ("accepted","converted") for r in sent_evidence)
+        response_hours = []
+        for r in sent_evidence:
+            try:
+                start = datetime.fromisoformat(str(r["request_at"]).replace("Z","+00:00"))
+                end = datetime.fromisoformat(str(r["quoted_at"]).replace("Z","+00:00"))
+                hours = (end-start).total_seconds()/3600
+                if hours>=0:response_hours.append(hours)
+            except (ValueError, TypeError, KeyError):pass
+        c1,c2=st.columns(2)
+        c1.metric("Pranime nga ofertat e dërguara",f"{won/len(sent_evidence):.0%}",help="Përfshin ofertat ende në pritje; vetëm me dëshmi kohore dhe pa verifikim.")
+        c2.metric("Koha mediane e përgjigjes",f"{median(response_hours):.1f} orë" if response_hours else "—")
+
+    tabs = st.tabs(["Për ndjekje","Pa ofertë","Oferta dërguar","Pranuar / Porosi","Për verifikim","Mbyllur","Të gjitha"])
+    fields=["client_name","client_email","document_type","source_language","target_language","quote_status","quoted_amount","currency","request_at","quoted_at","follow_up_due_at","job_reference","needs_review","review_reason","is_test"]
+    for i, (tab, selection) in enumerate(zip(tabs,[follow,pending,sent,accepted+converted,review,closed,rows])):
+        with tab:
+            table(selection,fields,key=f"quote_table_{i}",height=350)
+    st.caption("Ndjekje: pas 24 orësh pa ofertë ose 72 orësh pa përgjigje ndaj ofertës. Asnjë email nuk dërgohet automatikisht.")
+    if mode=="live":
+        u=urlsplit(config.get("api_url",""))
+        if u.scheme=="https" and u.hostname:
+            st.link_button("Hap n8n për verifikim dhe mbyllje",f"{u.scheme}://{u.netloc}/home/workflows")

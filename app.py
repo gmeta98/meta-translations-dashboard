@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 from dashboard_data import authorized, balances, DashboardError, demo_data, fetch_dashboard, open_sales
 from catalog_data import make_fetcher
-from workspace_views import review_hub, explorer, query_lab
+from workspace_views import review_hub, explorer, query_lab, quotations_view
 
 st.set_page_config(page_title="Meta Translations | Paneli", page_icon="📋", layout="wide")
 st.markdown("""<style>
@@ -130,9 +130,9 @@ links = data["invoice_links"]
 opened = open_sales(invoices)
 summary = data["summary"]
 fetcher = make_fetcher(data,mode,config)
-page = st.sidebar.radio("Menuja", ["Përmbledhje", "Qendra e verifikimit", "Porositë", "Klientët", "Faturimi", "Faturat", "Email & historik", "Përkthyesit", "Bazat e të dhënave", "Asistenti AI"])
+page = st.sidebar.radio("Menuja", ["Përmbledhje", "Qendra e verifikimit", "Ofertat", "Porositë", "Klientët", "Faturimi", "Faturat", "Email & historik", "Përkthyesit", "Bazat e të dhënave", "Asistenti AI"])
 st.sidebar.divider()
-st.sidebar.caption("Vetëm lexim · v2.0 · Katalog i autentikuar")
+st.sidebar.caption("Vetëm lexim · v2.1 · Katalog i autentikuar")
 st.sidebar.caption("Përditësuar: " + str(data.get("generated_at", "—")).replace("T", " ")[:19] + " UTC")
 
 JOB_COLS = {
@@ -189,6 +189,8 @@ if page == "Përmbledhje":
     show_table(jobs[:15], JOB_COLS, ["source_language","target_language","job_status","invoice_status"], key="overview_jobs")
 elif page == "Qendra e verifikimit":
     review_hub(data,mode,config)
+elif page == "Ofertat":
+    quotations_view(fetcher,mode,config)
 elif page == "Porositë":
     st.title("Porositë")
     search = st.text_input("Kërko klient, dokument ose numër porosie")

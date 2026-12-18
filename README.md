@@ -66,10 +66,10 @@ Job and client coverage may still be incomplete; a missing link does not
 establish that a job is unbilled.
 
 The **Bazat e të dhënave** explorer provides paginated search and column selection across
-15 allowlisted operational datasets: jobs, clients, AED client mirror, client matching,
+16 allowlisted operational datasets: jobs, clients, AED client mirror, client matching,
 job candidates, invoices, invoice lines, invoice links, reconciliation, email metadata,
 AI email analysis metadata, translators, translator events, Yahoo history staging and
-Yahoo review. The central verification queue brings the exception lists together.
+Yahoo review, and quotations. The central verification queue brings the exception lists together.
 Raw email bodies, raw evidence and attachment contents are not exposed. Staging data
 remains separate from operational records until the approved import workflow runs.
 QA/test datasets and unrestricted table IDs are intentionally excluded.
@@ -107,3 +107,15 @@ SQL, email sends, changes to AED/n8n, or tools are exposed to the model.
 The feature is unavailable in demo and auth_test modes. API use is billed separately.
 
 Run tests with `python -m unittest discover`.
+
+## Quotation pipeline (v2.1)
+The **Ofertat** page uses the authenticated MT-17 quotations catalog populated by
+MT-18 from operational email analysis. It displays inquiry, sent, accepted, converted,
+closed and ambiguous records; test-marked quotations are hidden by default. Follow-up
+flags use 24 elapsed hours after an unanswered request and 72 elapsed hours after a
+sent quotation. The displayed potential value includes only sent, priced,
+non-review quotes, separated by currency. These are not realized revenue.
+No reminders, pricing, or emails are automatically sent. Existing controlled job
+approval remains the only job-creation path. Ambiguous threads require verification;
+only a human should mark a quote declined or expired through the manual disposition
+field in n8n. Superseded projection records are excluded from the dashboard.
