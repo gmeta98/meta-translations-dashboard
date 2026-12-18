@@ -263,7 +263,7 @@ def render_assistant(data, mode, identity):
         config = dict(st.secrets.get("assistant", {}))
     except Exception:
         config = {}
-    enabled = mode in ("live", "auth_test") and config.get("enabled") is True and bool(config.get("api_key"))
+    enabled = mode == "live" and config.get("enabled") is True and bool(config.get("api_key"))
     state = st.session_state.get("_mt_assistant_plan")
     if state and state[0] != identity:
         st.session_state.pop("_mt_assistant_plan", None)
@@ -327,7 +327,7 @@ def render_assistant(data, mode, identity):
     if result["rows"]:
         frame = pd.DataFrame(result["rows"])
         frame = frame.rename(columns=HEADERS if lang == 0 else {k:k.replace("_"," ").title() for k in frame.columns})
-        st.dataframe(frame, hide_index=True, use_container_width=True)
+        st.dataframe(frame, hide_index=True, width="stretch")
         st.caption(("Rreshta: " if lang == 0 else "Rows: ") + f"{len(result['rows'])}/{result['total_rows']}")
     elif kind != "unsupported":
         st.info("Nuk ka të dhëna për këtë përzgjedhje." if lang == 0 else "No recorded data matches these filters.")

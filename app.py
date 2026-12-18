@@ -3,15 +3,22 @@ import time
 import pandas as pd
 import streamlit as st
 from dashboard_data import authorized, balances, DashboardError, demo_data, fetch_dashboard, open_sales
-from business_assistant import render_assistant
+from catalog_data import make_fetcher
+from workspace_views import review_hub, explorer, query_lab
 
 st.set_page_config(page_title="Meta Translations | Paneli", page_icon="📋", layout="wide")
 st.markdown("""<style>
-.block-container {max-width: 1360px; padding-top: 2rem; padding-bottom: 3rem;}
-[data-testid="stMetric"] {border: 1px solid #DCE5E5; border-radius: 12px; padding: 16px; background:#F8FBFA;}
+.block-container {max-width: 1480px; padding-top: 1.5rem; padding-bottom: 3rem;}
+[data-testid="stSidebar"] {min-width: 240px;}
+[data-testid="stMarkdownContainer"] p {line-height: 1.5;}
+[data-testid="stMetric"] {border: 1px solid #DCE5E5; border-radius: 12px; padding: 16px; background:rgba(0,120,115,.045);}
 [data-testid="stMetricValue"] {font-size: 1.9rem; font-weight: 650;}
 [data-testid="stSidebar"] {border-right: 1px solid #DCE5E5;}
 h1,h2,h3 {letter-spacing: -.025em;}
+[data-testid="stMetricLabel"] {font-weight: 600;}
+[data-testid="stTabs"] button {font-weight: 550;}
+[data-testid="stDataFrame"] {border-radius: 8px;}
+div[data-testid="stSidebar"] [data-testid="stRadio"] label {padding: 4px 0;}
 </style>""", unsafe_allow_html=True)
 
 LABELS = {
@@ -39,7 +46,7 @@ def show_table(rows, columns, translated=(), key=None):
     for col in translated:
         frame[col] = frame[col].map(label)
     frame = frame.rename(columns=columns)
-    st.dataframe(frame, hide_index=True, use_container_width=True, key=key)
+    st.dataframe(frame, hide_index=True, width="stretch", key=key)
 
 def match(rows, search, fields):
     q = search.strip().casefold()
@@ -53,16 +60,22 @@ def mode_config():
     except Exception:
         return {}
 
+def clear_private_state():
+    for k in list(st.session_state.keys()):
+        if str(k).startswith(("_mt_", "adv_", "catalog_", "emaildb_", "translatordb_")):
+            st.session_state.pop(k,None)
+
 config = mode_config()
 mode = config.get("mode", "unconfigured")
 st.sidebar.title("Meta Translations")
-st.sidebar.caption("Paneli i administrimit")
+st.sidebar.caption("Qendra operative · Meta Translations")
 identity = ("demo", "demo")
 if mode == "demo":
     st.info("DEMO — të gjitha të dhënat janë fiktive. Nuk lidhet me AED ose email.")
     data = demo_data()
 elif mode in ("live", "auth_test"):
     if not st.user.is_logged_in:
+        clear_private_state()
         st.title("Mirë se vini")
         st.write("Hyni me llogarinë tuaj të autorizuar të Microsoft.")
         if st.button("Hyr me Microsoft", type="primary"):
@@ -70,16 +83,17 @@ elif mode in ("live", "auth_test"):
         st.stop()
     claims = st.user.to_dict()
     if not authorized(claims, config):
-        st.session_state.pop("_mt_assistant_plan", None)
-        st.session_state.pop("_mt_snapshot", None)
+        clear_private_state()
         st.error("Nuk keni akses ose sesioni ka skaduar.")
         if st.button("Dil / hyr përsëri"):
             st.logout()
         st.stop()
     identity = (claims.get("tid"), claims.get("oid"))
-    if st.sidebar.button("Dil nga llogaria", use_container_width=True):
-        st.session_state.pop("_mt_assistant_plan", None)
-        st.session_state.pop("_mt_snapshot", None)
+    if st.session_state.get("_mt_identity") != identity:
+        clear_private_state()
+        st.session_state["_mt_identity"] = identity
+    if st.sidebar.button("Dil nga llogaria", width="stretch"):
+        clear_private_state()
         st.logout()
         st.stop()
     if mode == "auth_test":
@@ -87,7 +101,7 @@ elif mode in ("live", "auth_test"):
         st.success("Hyrja u verifikua. Modaliteti i testimit përdor vetëm të dhëna fiktive.")
         data = demo_data()
     else:
-        refresh = st.sidebar.button("Përditëso të dhënat", use_container_width=True)
+        refresh = st.sidebar.button("Përditëso të dhënat", width="stretch")
         snapshot = st.session_state.get("_mt_snapshot")
         if refresh or not snapshot or snapshot[0] != identity or time.monotonic() - snapshot[1] >= 60:
             st.session_state.pop("_mt_snapshot", None)
@@ -115,9 +129,10 @@ reviews = data["pending_reviews"]
 links = data["invoice_links"]
 opened = open_sales(invoices)
 summary = data["summary"]
-page = st.sidebar.radio("Menuja", ["Përmbledhje", "Porositë", "Klientët", "Faturimi", "Faturat", "Asistenti AI"])
+fetcher = make_fetcher(data,mode,config)
+page = st.sidebar.radio("Menuja", ["Përmbledhje", "Qendra e verifikimit", "Porositë", "Klientët", "Faturimi", "Faturat", "Email & historik", "Përkthyesit", "Bazat e të dhënave", "Asistenti AI"])
 st.sidebar.divider()
-st.sidebar.caption("Vetëm lexim · v1.1")
+st.sidebar.caption("Vetëm lexim · v2.0 · Katalog i autentikuar")
 st.sidebar.caption("Përditësuar: " + str(data.get("generated_at", "—")).replace("T", " ")[:19] + " UTC")
 
 JOB_COLS = {
@@ -139,11 +154,17 @@ REVIEW_COLS = {
 
 if page == "Përmbledhje":
     st.title("Përmbledhje")
-    st.caption("Gjendja e porosive dhe faturave sipas të dhënave të sinkronizuara.")
+    st.caption("Qendra e kontrollit për porositë, klientët, faturimin dhe rrjedhën e punës.")
+    if summary.get("translator_directory_ready") is False:
+        st.warning("Regjistri i përkthyesve mbetet për plotësim. Importi historik është në verifikim.")
     cols = st.columns(4)
     for col, text, key in zip(cols, ["Porosi aktive", "Dorëzuar", "Për verifikim faturimi", "Fatura me mbetje pozitive"],
                               ["active_jobs", "delivered_jobs", "awaiting_invoice_reconciliation", "open_sales_invoices"]):
         col.metric(text, summary.get(key, "—"))
+    secondary=st.columns(4)
+    for col,text,key in zip(secondary,["Porosi për miratim","Klientë për konfigurim","Ngjarje përkthyesish","Historik për verifikim"],
+                              ["pending_job_candidates","clients_requiring_setup","pending_translator_reviews","historical_import_exceptions"]):
+        col.metric(text,summary.get(key,"—"))
     st.subheader("Mbetja e faturave të shitjes")
     totals = balances(opened)
     if totals:
@@ -166,6 +187,8 @@ if page == "Përmbledhje":
                    ["reconciliation_status"], key="overview_reviews")
     st.subheader("Porositë")
     show_table(jobs[:15], JOB_COLS, ["source_language","target_language","job_status","invoice_status"], key="overview_jobs")
+elif page == "Qendra e verifikimit":
+    review_hub(data,mode,config)
 elif page == "Porositë":
     st.title("Porositë")
     search = st.text_input("Kërko klient, dokument ose numër porosie")
@@ -213,5 +236,17 @@ elif page == "Faturat":
     st.caption(f"{len(found)} dokumente")
     show_table(found, INVOICE_COLS, ["move_type","invoice_status","payment_status"], key="invoices")
 
+elif page == "Email & historik":
+    st.title("Email & historik")
+    st.caption("Korespondencë operative, klasifikim AI dhe import i kontrolluar nga Yahoo.")
+    explorer(fetcher,["emails","email_analysis","yahoo_history","yahoo_review"],"emaildb")
+elif page == "Përkthyesit":
+    st.title("Përkthyesit")
+    st.caption("Regjistri, caktimet, përgjigjet dhe ngjarjet për verifikim.")
+    explorer(fetcher,["translators","translator_events"],"translatordb")
+elif page == "Bazat e të dhënave":
+    st.title("Bazat e të dhënave")
+    st.caption("Kërko, filtro dhe inspekto të 15 bazat operative. Tabelat QA nuk përfshihen.")
+    explorer(fetcher)
 elif page == "Asistenti AI":
-    render_assistant(data, mode, identity)
+    query_lab(data,fetcher,mode,identity)

@@ -29,6 +29,13 @@ def validate(data):
         value = data.get(name)
         if not isinstance(value, list) or not all(isinstance(r, dict) for r in value):
             raise DashboardError("Përgjigjja e API-së nuk ka strukturën e pritur.")
+    for name in ("pending_job_candidates","client_match_reviews","translator_reviews","client_setup_issues","job_client_review"):
+        if name in data and (not isinstance(data[name],list) or not all(isinstance(r,dict) for r in data[name])):
+            raise DashboardError("Një radhë verifikimi nuk ka strukturën e pritur.")
+    history=data.get("historical_import")
+    if history is not None and (not isinstance(history,dict) or not isinstance(history.get("status_counts"),dict)
+            or not isinstance(history.get("exceptions"),list)):
+        raise DashboardError("Verifikimi i historikut nuk ka strukturën e pritur.")
     return data
 
 
@@ -89,10 +96,12 @@ def decimal_amount(value):
 
 def open_sales(invoices):
     result = []
+    reversed_ids = {r.get("reversed_invoice_id") for r in invoices if r.get("move_type")=="out_refund"
+                    and r.get("invoice_status")=="posted" and r.get("reversed_invoice_id") is not None}
     for r in invoices:
         amount = decimal_amount(r.get("outstanding_amount"))
         if (r.get("move_type") == "out_invoice" and r.get("invoice_status") == "posted"
-                and r.get("payment_status") != "reversed"
+                and r.get("payment_status") != "reversed" and r.get("invoice_id") not in reversed_ids
                 and amount is not None and amount > 0):
             result.append(r)
     return result
@@ -155,5 +164,15 @@ def demo_data():
                 business_date=today, summary=dict(total_jobs=3, active_jobs=1, delivered_jobs=2,
                 overdue_jobs=0, awaiting_invoice_reconciliation=1, invoiced_jobs=1,
                 total_clients=2, monthly_clients=1, total_invoice_records=2, open_sales_invoices=1,
-                pending_reviews=1, approved_invoice_links=1),
-                jobs=jobs, clients=clients, invoices=invoices, pending_reviews=reviews, invoice_links=links)
+                pending_reviews=1, approved_invoice_links=1, pending_job_candidates=1,
+                pending_client_match_reviews=1, clients_requiring_setup=1, jobs_requiring_client_review=1,
+                active_translators=1, translator_directory_ready=True, pending_translator_reviews=1,
+                historical_import_exceptions=1),
+                jobs=jobs, clients=clients, invoices=invoices, pending_reviews=reviews, invoice_links=links,
+                pending_job_candidates=[dict(candidate_key="demo:candidate:1",client_name="Klienti Demo A",event_type="new_assignment",target_language="Italian",price_amount=7500,currency="ALL",deadline_date=today,review_status="pending",review_reason="Shembull demo")],
+                client_match_reviews=[dict(client_id="D-2",client_name="Klienti Demo B",match_status="suggested",candidate_count=1,review_reason="Shembull demo",candidates=[])],
+                client_setup_issues=[dict(client_id="D-2",client_name="Klienti Demo B",issues=["confirm_billing_frequency"])],
+                job_client_review=[dict(job_key="demo:job:2",job_reference="DEMO-002",client_name="Klienti Demo B",issues=["confirm_billing_frequency"])],
+                translator_reviews=[dict(translator_event_key="demo:te:1",translator_email="translator@example.invalid",event_type="translator_assignment",job_reference="DEMO-001",review_status="pending",event_at=today+"T11:00:00Z")],
+                historical_import=dict(reviewed_count=2,status_counts={"ready_after_directory":1,"empty_body_review":1},preview_directory_ready=False,current_directory_ready=True,
+                exceptions=[dict(message_key="demo:history:2",direction="inbound",message_date=today,source_position=2,review_status="empty_body_review",review_reason="Shembull demo")]))
